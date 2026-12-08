@@ -1,0 +1,12 @@
+{
+  "brand": "innocrafted codes",
+  "author": "August",
+  "flavour": "Pocket Breaker",
+  "title": "Two brick gate",
+  "prompt": {
+    "format": "Vertical arcade simulation",
+    "scene": "A ball rebounds inside a sealed arcade arena.",
+    "drawing": "Frame a dense field of rust red bricks in ivory walls. Keep the ball bright against the dark playfield.",
+    "motion": "Reflect the ball off the permanent walls. Remove only breakable bricks on impact."
+  }
+}
