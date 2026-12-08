@@ -1,0 +1,23 @@
+{
+  "$schema": "../../schema/skill.schema.json",
+  "id": "pocket-breaker",
+  "title": "Pocket Breaker",
+  "status": "published",
+  "group": "Games",
+  "category": "Game simulation",
+  "medium": "Vertical arcade simulation",
+  "description": "A ball finds its way through a two brick gate into a field of breakable tiles.",
+  "aspect": [
+    480,
+    854
+  ],
+  "cover": {
+    "example": "two-brick-gate"
+  },
+  "examples": [
+    {
+      "id": "two-brick-gate",
+      "note": "A ball rebounds inside a sealed arcade arena. An eight second excerpt."
+    }
+  ]
+}
