@@ -2,11 +2,14 @@
   "brand": "innocrafted codes",
   "author": "August",
   "flavour": "Pocket Breaker",
-  "title": "Two brick gate",
+  "title": "Two Brick Gate",
   "prompt": {
-    "format": "Vertical arcade simulation",
-    "scene": "A ball rebounds inside a sealed arcade arena.",
-    "drawing": "Frame a dense field of rust red bricks in ivory walls. Keep the ball bright against the dark playfield.",
-    "motion": "Reflect the ball off the permanent walls. Remove only breakable bricks on impact."
+    "format": "Vertical arcade simulation, 9:16 portrait, one HTML file with a canvas, runs offline",
+    "scene": "A sealed chamber of 1,900 rust bricks inside permanent ivory walls, with a keyhole cavity already carved out: a wide room in the middle and a two-brick shaft down to the bottom wall.",
+    "rule": "The bottom wall has exactly two missing bricks under the shaft. That gate is the only way in: the ball bounces in the dark play zone until it threads the gate by its own motion, then carves the chamber from the inside.",
+    "motion": "Reflect off walls and bricks one axis at a time so the ball never tunnels; every brick it touches breaks. Falling gold coins split the ball when the paddle catches them, up to eight balls. The paddle plays itself and aims each return at the gate.",
+    "look": "A dark device body with corner screws, POCKET BREAKER in heavy monospace top left, the score top right, a thin rust rule over the arena; bricks rust red with a lighter top edge and dark mortar gaps, permanent walls ivory grey; a white ball with a short fading trail; a coral paddle",
+    "hud": "BRICKS broken / total and BALLS IN PLAY in the footer, with a dashed progress bar that fills in coral",
+    "ending": "When the last brick breaks, a dark card slides up over the play zone: 1,900 / 1,900 BRICKS in teal, CHAMBER CLEARED, and the final score. A new round starts seven seconds later."
   }
 }

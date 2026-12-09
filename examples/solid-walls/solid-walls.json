@@ -1,0 +1,15 @@
+{
+  "brand": "innocrafted codes",
+  "author": "August",
+  "flavour": "Pocket Breaker",
+  "title": "Solid Walls",
+  "prompt": {
+    "format": "Vertical arcade simulation, 9:16 portrait, one HTML file with a canvas, runs offline",
+    "scene": "The same sealed chamber, but every brick that touches the keyhole cavity is grey stone, so the room and shaft read as built walls before the first hit.",
+    "rule": "The two-brick gate is still the only entrance. Stone breaks like brick and counts toward the total.",
+    "motion": "Six balls carve outward from the room in ragged arcs while new ones are aimed back through the gate. Coins are teal.",
+    "look": "A dark device body with corner screws, POCKET BREAKER in heavy monospace top left, the score top right, a thin rust rule over the arena; bricks rust red with a lighter top edge and dark mortar gaps, permanent walls ivory grey; a white ball with a short fading trail; a coral paddle",
+    "hud": "BRICKS broken / total and BALLS IN PLAY in the footer, with a dashed progress bar that fills in coral",
+    "ending": "WALL CLEARED on the closing card, with the final score."
+  }
+}

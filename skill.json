@@ -6,7 +6,7 @@
   "group": "Games",
   "category": "Game simulation",
   "medium": "Vertical arcade simulation",
-  "description": "A ball finds its way through a two brick gate into a field of breakable tiles.",
+  "description": "A brick-breaker that plays itself: the ball must thread a two-brick gate before it can carve a sealed chamber.",
   "aspect": [
     480,
     854
@@ -17,7 +17,14 @@
   "examples": [
     {
       "id": "two-brick-gate",
-      "note": "A ball rebounds inside a sealed arcade arena. An eight second excerpt."
+      "note": "The ball finds the gate, then multiballs carve the chamber from the inside.",
+      "play": "#two-brick-gate"
+    },
+    {
+      "id": "solid-walls",
+      "note": "The keyhole is lined with grey stone. Six balls in play, rendered from the game.",
+      "play": "#solid-walls"
     }
-  ]
+  ],
+  "play": "source/index.html"
 }

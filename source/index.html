@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101113">
+<title>Pocket Breaker · innocrafted codes</title>
+<!-- Pocket Breaker. A design skill from innocrafted codes by @Augustbuilds. MIT licence. -->
+<style>
+  html,body{margin:0;height:100%;background:#ebe9e2;color:#201f1a;font:14px/1.4 "Helvetica Neue",Arial,sans-serif}
+  main{min-height:100svh;display:grid;place-items:center;gap:14px;padding:16px;box-sizing:border-box}
+  canvas{display:block;height:min(92svh,1100px);width:auto;max-width:94vw;aspect-ratio:9/16;border-radius:14px;box-shadow:0 30px 70px -30px #11140f99;touch-action:none;cursor:none}
+  nav{display:flex;gap:18px;font-size:13px}
+  nav a{color:#5b5a53;text-decoration:none}
+  nav a[aria-current=true]{color:#201f1a;text-decoration:underline;text-underline-offset:4px}
+  @media (max-width:600px){canvas{height:auto;width:94vw}}
+</style>
+</head>
+<body>
+<main>
+  <canvas id="game" width="540" height="960" aria-label="Pocket Breaker. A ball must find a two-brick gate to reach the brick chamber. Move the pointer or use the arrow keys to take the paddle."></canvas>
+  <nav aria-label="Rounds"><a href="#two-brick-gate">Two Brick Gate</a><a href="#solid-walls">Solid Walls</a></nav>
+</main>
+<script>
+'use strict';
+// ---- Look ----------------------------------------------------------------
+const W = 540, H = 960;
+const INK = {
+  body: '#101113', well: '#0a0b0c', frame: '#26282b', text: '#ece6da', dim: '#8c8a84',
+  brick: '#8e4636', brickTop: '#a6594a', wall: '#8f8c86', wallTop: '#aba8a1',
+  lining: '#b9b3a6', liningTop: '#d2ccbf', paddle: '#d3654f', paddleTop: '#ee8d78',
+  ball: '#fff6e6', rule: '#c8584a', gold: '#e8c36a', teal: '#6fd0bb'
+};
+const MONO = '"JetBrains Mono","SFMono-Regular",Menlo,Consolas,monospace';
+
+// ---- Rounds --------------------------------------------------------------
+// Each round is a sealed chamber: permanent walls around a field of bricks, with a keyhole cavity
+// (a room and a shaft) already carved out. The only way in is the gate: two missing wall bricks
+// under the shaft. Solid Walls lines the cavity with breakable grey stone.
+const ROUNDS = {
+  'two-brick-gate': {title: 'CHAMBER CLEARED', coin: INK.gold, lining: false},
+  'solid-walls': {title: 'WALL CLEARED', coin: INK.teal, lining: true}
+};
+
+// ---- Grid ----------------------------------------------------------------
+const COLS = 54, ROWS = 42;              // including the one-cell wall ring
+const CW = 9, CH = 10;
+const FX = (W - COLS * CW) / 2, FY = 110; // field origin
+const FIELD_BOTTOM = FY + ROWS * CH;
+const AX0 = FX, AX1 = FX + COLS * CW;    // arena side walls
+const PY = 796, PH = 7;                  // paddle top and height
+const R = 3.4, SPEED = 480;              // ball radius and speed, px per second
+const ROOM = {c0: 18, c1: 35, r0: 15, r1: 22}, SHAFT = {c0: 22, c1: 23};
+const EMPTY = 0, BRICK = 1, WALL = 2, LINING = 3;
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const layer = document.createElement('canvas');
+const lctx = layer.getContext('2d');
+let dpr = 1;
+
+function rng(seed) {
+  return () => {
+    seed |= 0; seed = seed + 0x6d2b79f5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+let round, grid, total, left, score, balls, coins, sparks, paddle, rand, serveTimer, clearedAt, manualUntil, aimNoise, roundId;
+
+function inCavity(c, r) {
+  const inRoom = c >= ROOM.c0 && c <= ROOM.c1 && r >= ROOM.r0 && r <= ROOM.r1;
+  const inShaft = c >= SHAFT.c0 && c <= SHAFT.c1 && r > ROOM.r1 && r < ROWS - 1;
+  return inRoom || inShaft;
+}
+
+function build(id) {
+  roundId = ROUNDS[id] ? id : 'two-brick-gate';
+  round = ROUNDS[roundId];
+  rand = rng(1664 + (Date.now() & 0xffff));
+  grid = new Uint8Array(COLS * ROWS);
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const ring = r === 0 || c === 0 || r === ROWS - 1 || c === COLS - 1;
+      let v = ring ? WALL : inCavity(c, r) ? EMPTY : BRICK;
+      if (round.lining && v === BRICK) {
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (inCavity(c + dc, r + dr)) v = LINING;
+      }
+      grid[r * COLS + c] = v;
+    }
+  }
+  for (let c = SHAFT.c0; c <= SHAFT.c1; c++) grid[(ROWS - 1) * COLS + c] = EMPTY; // the gate
+  total = left = grid.reduce((n, v) => n + (v === BRICK || v === LINING), 0);
+  score = 0; balls = []; coins = []; sparks = [];
+  paddle = {x: W / 2, w: 70, target: W / 2};
+  serveTimer = 0.9; clearedAt = null; manualUntil = 0; aimNoise = 0;
+  drawLayer();
+  document.querySelectorAll('nav a').forEach(a => a.setAttribute('aria-current', String(a.hash.slice(1) === roundId)));
+}
+
+// ---- Bricks are drawn once into a layer and repainted cell by cell --------
+function drawCell(c, r) {
+  const x = FX + c * CW, y = FY + r * CH, v = grid[r * COLS + c];
+  lctx.clearRect(x, y, CW, CH);
+  if (v === EMPTY) return;
+  const [fill, top] = v === WALL ? [INK.wall, INK.wallTop] : v === LINING ? [INK.lining, INK.liningTop] : [INK.brick, INK.brickTop];
+  lctx.fillStyle = fill; lctx.fillRect(x + .5, y + .5, CW - 1, CH - 1);
+  lctx.fillStyle = top; lctx.fillRect(x + .5, y + .5, CW - 1, 1.2);
+}
+function drawLayer() {
+  layer.width = W * dpr; layer.height = H * dpr;
+  lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) drawCell(c, r);
+}
+
+function cellAt(x, y) {
+  const c = Math.floor((x - FX) / CW), r = Math.floor((y - FY) / CH);
+  if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return null;
+  return {c, r, v: grid[r * COLS + c]};
+}
+function solidAt(x, y) {
+  const cell = cellAt(x, y);
+  return cell && cell.v !== EMPTY ? cell : null;
+}
+function breakCell(cell) {
+  if (cell.v !== BRICK && cell.v !== LINING) return;
+  grid[cell.r * COLS + cell.c] = EMPTY; drawCell(cell.c, cell.r);
+  left--; score += 100;
+  const x = FX + (cell.c + .5) * CW, y = FY + (cell.r + .5) * CH;
+  for (let k = 0; k < 3; k++) sparks.push({x, y, vx: (rand() - .5) * 120, vy: (rand() - .7) * 120, life: .5, color: cell.v === LINING ? INK.lining : INK.brickTop});
+  if (rand() < .016 && coins.length < 3) coins.push({x, y, vy: 95});
+  if (left === 0) { clearedAt = now; }
+}
+
+// ---- Balls ---------------------------------------------------------------
+function launch(x, y, angle) {
+  balls.push({x, y, ux: Math.sin(angle), uy: -Math.cos(angle), trail: []});
+}
+// A tiny random turn on every brick or wall contact keeps balls from tracing the same loop,
+// so the last stubborn corners still get reached.
+function nudge(b) {
+  const a = (rand() - .5) * .14, c = Math.cos(a), s = Math.sin(a);
+  [b.ux, b.uy] = [b.ux * c - b.uy * s, b.ux * s + b.uy * c];
+}
+function stepBall(b, dist) {
+  const steps = Math.ceil(dist / 1.6), s = dist / steps;
+  for (let i = 0; i < steps; i++) {
+    const py = b.y;
+    // Move one axis at a time, so a hit flips only the axis that met the brick.
+    let nx = b.x + b.ux * s, edge = nx + Math.sign(b.ux) * R;
+    const hx = solidAt(edge, b.y - R * .6) || solidAt(edge, b.y + R * .6);
+    if (hx) { b.ux = -b.ux; breakCell(hx); nudge(b); } else b.x = nx;
+    let ny = b.y + b.uy * s, edgeY = ny + Math.sign(b.uy) * R;
+    const hy = solidAt(b.x - R * .6, edgeY) || solidAt(b.x + R * .6, edgeY);
+    if (hy) { b.uy = -b.uy; breakCell(hy); nudge(b); } else b.y = ny;
+    if (b.x < AX0 + R) { b.x = AX0 + R; b.ux = Math.abs(b.ux); }
+    if (b.x > AX1 - R) { b.x = AX1 - R; b.ux = -Math.abs(b.ux); }
+    // Paddle: the hit position sets the outgoing angle, up to 60 degrees.
+    if (b.uy > 0 && py + R <= PY && b.y + R >= PY && Math.abs(b.x - paddle.x) <= paddle.w / 2 + R) {
+      const hit = Math.max(-1, Math.min(1, (b.x - paddle.x) / (paddle.w / 2)));
+      const a = hit * Math.PI / 3;
+      b.ux = Math.sin(a); b.uy = -Math.cos(a); b.y = PY - R;
+      aimNoise = (rand() - .5) * (balls.length > 2 ? 10 : 24);
+    }
+    // Never let a ball settle into a flat, endless horizontal path.
+    if (Math.abs(b.uy) < .22) { b.uy = Math.sign(b.uy || -1) * .22; const n = Math.hypot(b.ux, b.uy); b.ux /= n; b.uy /= n; }
+  }
+}
+
+// ---- Autoplay: catch the next ball and aim it at the gate -----------------
+function landing(b) {
+  if (b.uy <= 0 || b.y < FIELD_BOTTOM) return null;
+  const t = (PY - R - b.y) / (b.uy * SPEED);
+  const span = AX1 - AX0 - 2 * R;
+  let u = (b.x + b.ux * SPEED * t) - (AX0 + R);
+  u = ((u % (2 * span)) + 2 * span) % (2 * span);
+  return {x: AX0 + R + (u > span ? 2 * span - u : u), t};
+}
+function autoplay() {
+  let best = null;
+  for (const b of balls) { const l = landing(b); if (l && (!best || l.t < best.t)) best = l; }
+  if (best) {
+    const gx = FX + (SHAFT.c0 + 1) * CW + aimNoise, gy = FY + (ROWS - 1) * CH;
+    const angle = Math.max(-1, Math.min(1, Math.atan2(gx - best.x, PY - gy))) ;
+    const hit = angle / (Math.PI / 3);
+    paddle.target = best.x - hit * paddle.w / 2 * .92;
+  } else if (coins.length) {
+    paddle.target = coins.reduce((a, c) => (c.y > a.y ? c : a)).x;
+  } else {
+    paddle.target += (W / 2 - paddle.target) * .02;
+  }
+}
+
+// ---- Input ---------------------------------------------------------------
+const keys = new Set();
+function toCanvasX(e) { const r = canvas.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; }
+canvas.addEventListener('pointermove', e => { paddle.target = toCanvasX(e); manualUntil = now + 3; });
+canvas.addEventListener('pointerdown', e => { paddle.target = toCanvasX(e); manualUntil = now + 3; });
+addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { keys.add(e.key); e.preventDefault(); } });
+addEventListener('keyup', e => keys.delete(e.key));
+addEventListener('hashchange', () => build(location.hash.slice(1)));
+
+// ---- Loop ----------------------------------------------------------------
+let now = 0, last = null;
+function update(dt) {
+  now += dt;
+  if (keys.size) { paddle.target += (keys.has('ArrowRight') - keys.has('ArrowLeft')) * 620 * dt; manualUntil = now + 3; }
+  if (now > manualUntil && clearedAt === null) autoplay();
+  paddle.target = Math.max(AX0 + paddle.w / 2, Math.min(AX1 - paddle.w / 2, paddle.target));
+  const maxMove = 1150 * dt, d = paddle.target - paddle.x;
+  paddle.x += Math.abs(d) < maxMove ? d : Math.sign(d) * maxMove;
+
+  if (clearedAt === null && !balls.length) {
+    serveTimer -= dt;
+    if (serveTimer <= 0) { launch(paddle.x, PY - R - 1, (rand() - .5) * .9); serveTimer = .9; }
+  }
+  for (const b of balls) {
+    stepBall(b, SPEED * dt);
+    b.trail.unshift([b.x, b.y]); b.trail.length = Math.min(b.trail.length, 7);
+  }
+  balls = balls.filter(b => b.y < H - 90 && !(clearedAt !== null && now - clearedAt > .6));
+
+  for (const c of coins) {
+    c.y += c.vy * dt;
+    if (c.y >= PY - 6 && c.y <= PY + PH + 6 && Math.abs(c.x - paddle.x) <= paddle.w / 2 + 6) {
+      c.caught = true;
+      for (const a of [-.5, .5]) if (balls.length < 8) launch(paddle.x, PY - R - 1, a);
+    }
+  }
+  coins = coins.filter(c => !c.caught && c.y < H - 90);
+  for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 260 * dt; s.life -= dt; }
+  sparks = sparks.filter(s => s.life > 0);
+  if (clearedAt !== null && now - clearedAt > 7) build(roundId);
+}
+
+function text(str, x, y, size, color, weight = 700, align = 'left', spacing = 0) {
+  ctx.font = `${weight} ${size}px ${MONO}`; ctx.fillStyle = color; ctx.textAlign = align;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = spacing + 'px';
+  ctx.fillText(str, x, y);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+}
+const fmt = n => n.toLocaleString('en-US');
+
+function draw() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = INK.body; ctx.fillRect(0, 0, W, H);
+  // Corner screws and the inner frame.
+  ctx.fillStyle = '#3a3c40';
+  for (const [x, y] of [[14, 14], [W - 14, 14], [14, H - 14], [W - 14, H - 14]]) { ctx.beginPath(); ctx.arc(x, y, 2.4, 0, 7); ctx.fill(); }
+  ctx.strokeStyle = '#1d1f22'; ctx.lineWidth = 1; ctx.strokeRect(8.5, 8.5, W - 17, H - 17);
+
+  text('POCKET BREAKER', 26, 62, 31, INK.text, 800);
+  text('SCORE', W - 26, 40, 9, INK.dim, 600, 'right', 1);
+  text(fmt(score), W - 26, 64, 18, INK.text, 800, 'right');
+
+  ctx.fillStyle = INK.well; ctx.fillRect(AX0 - 3, 86, AX1 - AX0 + 6, H - 86 - 118);
+  ctx.strokeStyle = INK.frame; ctx.strokeRect(AX0 - 3.5, 85.5, AX1 - AX0 + 7, H - 86 - 117);
+  ctx.fillStyle = INK.rule; ctx.fillRect(AX0, 92, AX1 - AX0, 1.4);
+
+  ctx.drawImage(layer, 0, 0, W, H);
+
+  for (const s of sparks) { ctx.globalAlpha = Math.max(0, s.life / .5); ctx.fillStyle = s.color; ctx.fillRect(s.x - 1.5, s.y - 1.5, 3, 3); }
+  ctx.globalAlpha = 1;
+
+  for (const c of coins) {
+    ctx.strokeStyle = round.coin; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(c.x, c.y, 7, 0, 7); ctx.stroke();
+    ctx.fillStyle = round.coin;
+    for (let k = 0; k < 3; k++) { const a = k * 2.094 - 1.57; ctx.beginPath(); ctx.arc(c.x + Math.cos(a) * 3, c.y + Math.sin(a) * 3, 1.3, 0, 7); ctx.fill(); }
+    ctx.globalAlpha = .18; ctx.beginPath(); ctx.arc(c.x, c.y, 11, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+  }
+
+  for (const b of balls) {
+    b.trail.forEach(([x, y], k) => { if (!k) return; ctx.globalAlpha = .5 - k * .065; ctx.fillStyle = INK.ball; ctx.beginPath(); ctx.arc(x, y, Math.max(.6, R - k * .45), 0, 7); ctx.fill(); });
+    ctx.globalAlpha = .25; ctx.fillStyle = '#ffe9c2'; ctx.beginPath(); ctx.arc(b.x, b.y, R * 2.4, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = INK.ball; ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, 7); ctx.fill();
+  }
+
+  // Paddle.
+  ctx.fillStyle = INK.paddle; ctx.fillRect(paddle.x - paddle.w / 2, PY, paddle.w, PH);
+  ctx.fillStyle = INK.paddleTop; ctx.fillRect(paddle.x - paddle.w / 2, PY, paddle.w, 1.6);
+
+  // Footer: bricks, balls in play and a dashed progress bar.
+  text('BRICKS', 26, 868, 9, INK.dim, 600, 'left', 1);
+  text(`${fmt(total - left)} / ${fmt(total)}`, 26, 893, 19, INK.text, 800);
+  text('BALLS IN PLAY', W - 26, 868, 9, INK.dim, 600, 'right', 1);
+  text(String(balls.length).padStart(2, '0'), W - 26, 893, 19, INK.text, 800, 'right');
+  const dashes = 34, done = Math.round((total - left) / total * dashes);
+  for (let k = 0; k < dashes; k++) { ctx.fillStyle = k < done ? INK.paddle : '#34363a'; ctx.fillRect(26 + k * 9, 910, 6, 2.4); }
+
+  if (clearedAt !== null) {
+    const a = Math.min(1, (now - clearedAt) / .5);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#141a19'; ctx.fillRect(AX0 + 4, 640, AX1 - AX0 - 8, 126);
+    ctx.fillStyle = INK.teal; ctx.fillRect(AX0 + 4, 640, AX1 - AX0 - 8, 1.6);
+    text(`${fmt(total)} / ${fmt(total)} BRICKS`, AX0 + 22, 668, 10, INK.teal, 700, 'left', 1);
+    text(round.title, AX0 + 22, 712, 33, INK.text, 800);
+    text(`FINAL SCORE   ${fmt(score)}`, AX0 + 22, 746, 10, INK.dim, 600, 'left', 1);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function frame(t) {
+  const dt = last === null ? 0 : Math.min(1 / 30, (t - last) / 1000);
+  last = t;
+  if (!document.hidden) { update(dt); draw(); }
+  requestAnimationFrame(frame);
+}
+function resize() {
+  const next = Math.min(2, Math.max(1, Math.round(devicePixelRatio || 1)));
+  if (next !== dpr || canvas.width !== W * next) {
+    dpr = next; canvas.width = W * dpr; canvas.height = H * dpr; drawLayer();
+  }
+}
+addEventListener('resize', resize);
+build(location.hash.slice(1));
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
