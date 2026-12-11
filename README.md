@@ -41,7 +41,7 @@ move the pointer or use the arrow keys to take the paddle, and leave it for thre
 | Leave it for 3 seconds | Autoplay takes over again |
 | `#two-brick-gate`, `#solid-walls` | Choose the round |
 
-To render any example to a video on your own machine, use [innocrafted-render](https://github.com/Augustian24/innocrafted-render): `node render.mjs ../pocket-breaker --list`.
+To render any example to a video on your own machine, use [innocrafted-render](https://github.com/Augustbuilds/innocrafted-render): `node render.mjs ../pocket-breaker --list`.
 
 ## Use the skill
 
